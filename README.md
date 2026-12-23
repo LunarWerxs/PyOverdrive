@@ -1,9 +1,12 @@
+<a href="https://github.com/LunarWerxs/PyOverdrive"><img src=".github/readme.webp" alt="PyOverdrive: your NumPy code, faster, in two lines. np.isin on strings, 1592 times faster" width="100%"></a>
+
 # PyOverdrive
 
-**NumPy at full throttle.** Two lines, and NumPy code you have already written
-gets faster. Nothing else changes.
+Makes some of the slow parts of NumPy fast. Add two lines and change nothing else.
 
-[![Discord](https://img.shields.io/badge/Discord-join_the_community-5865F2?logo=discord&logoColor=white)](https://discord.gg/PsWpeNUzhk)
+**[Install](#install-verify-roll-back)** · [How it compares](docs/COMPARISON.md) · [Changelog](CHANGELOG.md)
+
+[![Stars](https://img.shields.io/github/stars/LunarWerxs/PyOverdrive?color=f6b02e)](https://github.com/LunarWerxs/PyOverdrive/stargazers) [![Discord](https://img.shields.io/badge/Discord-join_the_community-5865F2?logo=discord&logoColor=white)](https://discord.gg/PsWpeNUzhk)
 
 ```bash
 pip install git+https://github.com/LunarWerxs/PyOverdrive
@@ -14,9 +17,16 @@ import numpy as np
 import pyoverdrive
 
 pyoverdrive.enable()
-# your existing code, unchanged. Supported calls take a measured fast path;
-# everything else is stock NumPy, untouched.
+# your code, unchanged
 ```
+
+## TL;DR
+
+- **Your code stays the same.** Calls it knows take a faster road, and everything else is plain NumPy.
+- **Big gains where NumPy is slow.** `np.isin` on strings ran 1592 times faster in our test.
+- **Only what was measured.** Each fast path is checked against plain NumPy.
+- **Check it yourself.** `--selfcheck` compares every fast path on your own computer.
+- **One call turns it off.** `pyoverdrive.disable()` puts NumPy back.
 
 ## Why it is fast
 
@@ -45,79 +55,6 @@ coverage, losing routes withdrawn from dispatch, and remaining limits on
 cross-machine comparisons. Threaded ufunc thresholds are hardware-sensitive;
 `python -m pyoverdrive --calibrate` re-checks them on yours (see "Baselining a
 machine").
-
-## Why it is safe
-
-The point of an accelerator you can leave switched on is that you never have to
-wonder. So:
-
-- **Results match stock NumPy.** Bit-identical on 43 of the 67 always-on paths;
-  two additional paths are exact for integer inputs. The remaining 22 use
-  documented numeric tolerances or set equality where output order is unspecified.
-- **Every fast path is conservative.** It runs only when a predicate proves the
-  input is in its calibrated regime. Anything else - odd dtypes, edge shapes,
-  non-finite values, subclasses - falls back to stock, automatically.
-- **Verify it on your own machine**, not on our claims:
-  ```bash
-  python -m pyoverdrive --selfcheck   # every path vs stock NumPy, here
-  python -m pyoverdrive --calibrate   # re-measure the hardware-dependent ones
-  ```
-  `--calibrate` re-times the threaded paths at their own thresholds on your
-  CPU and switches off any that do not pay there. It never speeds a
-  threshold up on a guess, and on a busy machine it keeps the shipped
-  setting rather than judging from unstable numbers.
-- **Kill any path, or all of them**, without touching your code:
-  `pyoverdrive.disable_path("qr_small_batch")`, `PYOVERDRIVE_DISABLE=...`,
-  or `pyoverdrive.disable()` to restore stock NumPy exactly.
-- **Ask what it did:** `pyoverdrive.explain("numpy.linalg.qr", a)` reports the
-  decision and the reason without running anything.
-
-Over 2,000 tests - hand-written differential suites per path plus property
-fuzzing against stock - run green on Windows (AMD Zen 4 and Intel hybrid) and
-Linux x86-64.
-
-Contributors can hunt for divergences beyond the seeded sample the test run
-checks: `python compatibility/differential/fuzz.py --path nanmean_scan
---iterations 5000 --seed 7` samples that path's declared input space
-(strided, reversed and transposed views, ranks 0-3, NaN/inf/-0.0, sizes
-straddling its gates), shrinks any mismatch and saves it under
-`compatibility/differential/corpus/`, where every later test run replays it.
-
-PyOverdrive is an independent project. It is not affiliated with or endorsed by
-NumPy or NumFOCUS.
-
-## Under the hood
-
-| Component | Name | Role |
-|---|---|---|
-| Overall project + installable runtime | **PyOverdrive** | Accelerates real `numpy.ndarray` workloads |
-| Issue/PR mining system | **ProsPyctor** | Finds historical and current optimization opportunities |
-| Benchmark + verification system | **Dyno** | Measures speed, memory, scaling, and regressions |
-| Adaptive runtime dispatcher | **Gearbox** | Selects stock NumPy, fast paths, SIMD, or parallel execution |
-| Adaptive parallel execution core | **PyRallel** | Executes appropriate operations across CPU cores |
-
-## Ground rules
-
-1. **Measure first.** Every optimization begins with a reproducible baseline.
-2. **Correctness before speed.** An incorrect 50× result is a failure.
-3. **Stock fallback.** Every accelerated path needs a reliable fallback.
-4. **No unverified claims.** Issue comments, papers, and benchmarks are leads
-   until independently reproduced with Dyno on fingerprinted hardware.
-
-The full implementation brief is kept in the maintainers' private project docs.
-
-## Repository layout
-
-```
-lab/           ProsPyctor Performance Lab (research tooling, not shipped)
-  collectors/    GitHub ingestion
-  corpus/        Normalized opportunity records (+ raw API dumps, uncommitted)
-  dyno/          Dyno benchmark harness
-src/pyoverdrive/  The shipped runtime (Gearbox, fast paths, PyRallel, SIMD)
-benchmarks/    Reproducers (historical/), workloads, and committed results
-compatibility/ Differential + fuzz testing against stock NumPy
-docs/          Tool comparison, 2026-09-19 evidence report, issue-sweep shortlists
-```
 
 ## Install, verify, roll back
 
@@ -158,70 +95,80 @@ falls back to stock on its own if it raises (one RuntimeWarning, then stock).
 Build a wheel with `python -m pip wheel . --no-deps -w dist`; the wheel
 contains only the runtime (no lab, no benchmarks).
 
-## Development
+## Why it is safe
 
-```
-python -m venv .venv
-.venv/Scripts/python -m pip install -e .[dev]
-.venv/Scripts/python -m pytest tests compatibility
-```
+<details>
+<summary>How each fast path is checked</summary>
 
-Run a historical reproducer (evidence goes to `benchmarks/results/`):
+The point of an accelerator you can leave switched on is that you never have to
+wonder. So:
 
-```
-.venv/Scripts/python benchmarks/historical/opp_000001_unique.py
-```
+- **Results match stock NumPy.** Bit-identical on 43 of the 67 always-on paths;
+  two additional paths are exact for integer inputs. The remaining 22 use
+  documented numeric tolerances or set equality where output order is unspecified.
+- **Every fast path is conservative.** It runs only when a predicate proves the
+  input is in its calibrated regime. Anything else - odd dtypes, edge shapes,
+  non-finite values, subclasses - falls back to stock, automatically.
+- **Verify it on your own machine**, not on our claims:
+  ```bash
+  python -m pyoverdrive --selfcheck   # every path vs stock NumPy, here
+  python -m pyoverdrive --calibrate   # re-measure the hardware-dependent ones
+  ```
+  `--calibrate` re-times the threaded paths at their own thresholds on your
+  CPU and switches off any that do not pay there. It never speeds a
+  threshold up on a guess, and on a busy machine it keeps the shipped
+  setting rather than judging from unstable numbers.
+- **Kill any path, or all of them**, without touching your code:
+  `pyoverdrive.disable_path("qr_small_batch")`, `PYOVERDRIVE_DISABLE=...`,
+  or `pyoverdrive.disable()` to restore stock NumPy exactly.
+- **Ask what it did:** `pyoverdrive.explain("numpy.linalg.qr", a)` reports the
+  decision and the reason without running anything.
 
-## Baselining a machine
+Over 2,000 tests - hand-written differential suites per path plus property
+fuzzing against stock - run green on Windows (AMD Zen 4 and Intel hybrid) and
+Linux x86-64.
 
-One command runs every calibration battery, the public-API proof, the test
-suite, and prints the calibration table the evidence proposes next to the
-shipped one:
+Contributors can hunt for divergences beyond the seeded sample the test run
+checks: `python compatibility/differential/fuzz.py --path nanmean_scan
+--iterations 5000 --seed 7` samples that path's declared input space
+(strided, reversed and transposed views, ranks 0-3, NaN/inf/-0.0, sizes
+straddling its gates), shrinks any mismatch and saves it under
+`compatibility/differential/corpus/`, where every later test run replays it.
 
-```
-.venv/Scripts/python benchmarks/run_baseline.py                 # ~10 min
-.venv/Scripts/python benchmarks/run_baseline.py --historical    # + every reproducer
-.venv/Scripts/python benchmarks/run_baseline.py --require-quiet # refuse on a busy box
-```
+PyOverdrive is an independent project. It is not affiliated with or endorsed by
+NumPy or NumFOCUS.
 
-Dyno samples foreign CPU load before and after every suite and stamps it
-into the result JSON. Evidence exists for two machines: fingerprint
-`8f8198d9abab` (AMD Zen 4 AVX-512, 16C/32T, numpy 2.4.5, a working machine
-and so rarely quiet) and `9bbe7063c555` (Intel i7-12700K hybrid 8P+4E, numpy
-2.5.2, Python 3.13, kept idle: 0-1% load on every suite, and the box every
-threading number comes from). The full correctness gate (differential, property fuzz, and the
-all-paths self-check; 2065 tests and 67 paths at that run, 2026-08-25)
-additionally runs green on a third environment - Linux x86-64 under
-Docker (python:3.13-slim, numpy 2.5.2) - and on a clean-venv wheel
-install. Those historical checks cover two OSes and two processor families;
-they do not establish performance for every supported version or input. The
-[2026-09-19 report](docs/research/2026-09-19-burndown.md) records newer checks
-against NumPy 2.3.0, 2.4.5 and the resolved latest release, including routes
-withdrawn when those comparisons found regressions.
+</details>
 
-The THREADED ufunc thresholds are a different story and are stated
-narrowly on purpose. They were re-derived on 2026-08-24 on the Intel box -
-the only reliably idle machine here, and threading numbers taken under load
-are worthless - after the previous ones turned out to rest on a per-process
-P-core/E-core coin flip in the single-threaded baseline
-(explained under "Per-machine calibration" below); 15 of 16 rows moved and
-`np.sqrt` left the threaded family altogether.
+## Under the hood
 
-One machine is not enough for numbers this hardware-dependent, and the
-honest answer to that is not to promise a second box some day: it is to let
-the threshold be checked where it matters, on yours. `python -m pyoverdrive
---calibrate` now re-measures every threaded row at its own floor and drops
-the ones that do not pay on the machine it is run on. Each cell is measured
-in a fresh process that re-draws until it lands on a fast core, and a row is
-only removed when two independent readings agree - a busy machine produces
-disagreement, and disagreement keeps the shipped row rather than guessing.
-It never lowers a floor: finding where a row starts paying needs the full
-sweep in `tools/calibrate_dispatch.py`, not a probe.
+<details>
+<summary>How a call is routed</summary>
 
-A run flagged CONTENDED understates every multi-thread number; do not move a
-threshold on its say-so.
+| Component | Name | Role |
+|---|---|---|
+| Overall project + installable runtime | **PyOverdrive** | Accelerates real `numpy.ndarray` workloads |
+| Issue/PR mining system | **ProsPyctor** | Finds historical and current optimization opportunities |
+| Benchmark + verification system | **Dyno** | Measures speed, memory, scaling, and regressions |
+| Adaptive runtime dispatcher | **Gearbox** | Selects stock NumPy, fast paths, SIMD, or parallel execution |
+| Adaptive parallel execution core | **PyRallel** | Executes appropriate operations across CPU cores |
+
+</details>
+
+## Ground rules
+
+1. **Measure first.** Every optimization begins with a reproducible baseline.
+2. **Correctness before speed.** An incorrect 50× result is a failure.
+3. **Stock fallback.** Every accelerated path needs a reliable fallback.
+4. **No unverified claims.** Issue comments, papers, and benchmarks are leads
+   until independently reproduced with Dyno on fingerprinted hardware.
+
+The full implementation brief is kept in the maintainers' private project docs.
 
 ## Status
+
+<details>
+<summary>Every fast path and its result</summary>
 
 Phases 0-4 prototyped on the first machine (Zen 4 AVX-512, 16C/32T, numpy
 2.4.5, fingerprint `8f8198d9abab`). Forty-five fast-path families are live behind
@@ -286,7 +233,12 @@ det/slogdet/solve, `cholesky_small_batch`, `qr_small_batch`,
 | `apply_along_axis_reduce` | `np.apply_along_axis(f, axis, a)` where `f` IS one of NumPy's reducers (identity-matched), plain ndarray, >= 16 slices, no zero-length dims | the `axis=` reduction instead of a Python loop over slices: 15-178x measured (mean 178x at 20k slices), bit-identical. Order-sensitive reducers (mean/sum/std/var/prod) serve the last axis only - off it, NumPy accumulates in a different order and the last ulp disagrees |
 | `vectorize_ufunc_direct` | `np.vectorize(f)` where `f` is one of 34 served unary ufuncs, called on a plain float64 array with size > 0 | calls the wrapped ufunc directly instead of the object loop: 13-112x measured, bit-identical. Installs a subclass of `np.vectorize`, so `isinstance`/`type()` keep working; scalars, 0-d, empty (stock raises), float32 and otypes/excluded/signature/cache all stay on stock |
 
+</details>
+
 ## Per-machine calibration
+
+<details>
+<summary>Measure it on your computer</summary>
 
 Some wins are architecture-dependent: the blocked-transpose argmax above
 beats Alder Lake's stock argmax 2.2-4x yet loses to Zen 4's (whose
@@ -335,6 +287,98 @@ Full evidence, including losses: `lab/corpus/` (opportunity records) and
 `tools/calibrate_dispatch.py`, which measures end-to-end through the patched
 name, one cell per process, and refuses to trust a process that drew a slow
 core on a hybrid CPU.
+
+</details>
+
+## Baselining a machine
+
+<details>
+<summary>For contributors: a clean measurement</summary>
+
+One command runs every calibration battery, the public-API proof, the test
+suite, and prints the calibration table the evidence proposes next to the
+shipped one:
+
+```
+.venv/Scripts/python benchmarks/run_baseline.py                 # ~10 min
+.venv/Scripts/python benchmarks/run_baseline.py --historical    # + every reproducer
+.venv/Scripts/python benchmarks/run_baseline.py --require-quiet # refuse on a busy box
+```
+
+Dyno samples foreign CPU load before and after every suite and stamps it
+into the result JSON. Evidence exists for two machines: fingerprint
+`8f8198d9abab` (AMD Zen 4 AVX-512, 16C/32T, numpy 2.4.5, a working machine
+and so rarely quiet) and `9bbe7063c555` (Intel i7-12700K hybrid 8P+4E, numpy
+2.5.2, Python 3.13, kept idle: 0-1% load on every suite, and the box every
+threading number comes from). The full correctness gate (differential, property fuzz, and the
+all-paths self-check; 2065 tests and 67 paths at that run, 2026-08-25)
+additionally runs green on a third environment - Linux x86-64 under
+Docker (python:3.13-slim, numpy 2.5.2) - and on a clean-venv wheel
+install. Those historical checks cover two OSes and two processor families;
+they do not establish performance for every supported version or input. The
+[2026-09-19 report](docs/research/2026-09-19-burndown.md) records newer checks
+against NumPy 2.3.0, 2.4.5 and the resolved latest release, including routes
+withdrawn when those comparisons found regressions.
+
+The THREADED ufunc thresholds are a different story and are stated
+narrowly on purpose. They were re-derived on 2026-08-24 on the Intel box -
+the only reliably idle machine here, and threading numbers taken under load
+are worthless - after the previous ones turned out to rest on a per-process
+P-core/E-core coin flip in the single-threaded baseline
+(explained under "Per-machine calibration" below); 15 of 16 rows moved and
+`np.sqrt` left the threaded family altogether.
+
+One machine is not enough for numbers this hardware-dependent, and the
+honest answer to that is not to promise a second box some day: it is to let
+the threshold be checked where it matters, on yours. `python -m pyoverdrive
+--calibrate` now re-measures every threaded row at its own floor and drops
+the ones that do not pay on the machine it is run on. Each cell is measured
+in a fresh process that re-draws until it lands on a fast core, and a row is
+only removed when two independent readings agree - a busy machine produces
+disagreement, and disagreement keeps the shipped row rather than guessing.
+It never lowers a floor: finding where a row starts paying needs the full
+sweep in `tools/calibrate_dispatch.py`, not a probe.
+
+A run flagged CONTENDED understates every multi-thread number; do not move a
+threshold on its say-so.
+
+</details>
+
+## Repository layout
+
+```
+lab/           ProsPyctor Performance Lab (research tooling, not shipped)
+  collectors/    GitHub ingestion
+  corpus/        Normalized opportunity records (+ raw API dumps, uncommitted)
+  dyno/          Dyno benchmark harness
+src/pyoverdrive/  The shipped runtime (Gearbox, fast paths, PyRallel, SIMD)
+benchmarks/    Reproducers (historical/), workloads, and committed results
+compatibility/ Differential + fuzz testing against stock NumPy
+docs/          Tool comparison, 2026-09-19 evidence report, issue-sweep shortlists
+```
+
+## Development
+
+```
+python -m venv .venv
+.venv/Scripts/python -m pip install -e .[dev]
+.venv/Scripts/python -m pytest tests compatibility
+```
+
+Run a historical reproducer (evidence goes to `benchmarks/results/`):
+
+```
+.venv/Scripts/python benchmarks/historical/opp_000001_unique.py
+```
+
+## What PyOverdrive is
+
+<details>
+<summary>The longer description</summary>
+
+PyOverdrive is a NumPy accelerator for Python 3.12 and newer. It replaces chosen NumPy functions with measured fast paths while your code keeps calling NumPy, so it needs no rewriting, no decorators and no compiler. It is made by [LunarWerx Studios](https://lunarwerx.com), an independent software studio.
+
+</details>
 
 ## About
 
